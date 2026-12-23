@@ -10,34 +10,53 @@ using Metrics
 push!(LOAD_PATH, @__DIR__)
 import SPCOutlooks
 
+push!(LOAD_PATH, (@__DIR__) * "/../href_prediction")
+import HREFPrediction2024
+
 push!(LOAD_PATH, (@__DIR__) * "/../../lib")
 import Conus
 import Forecasts
 import StormEvents
+
 
 MINUTE = 60 # seconds
 HOUR   = 60*MINUTE
 
 forecasts_day = vcat(SPCOutlooks.forecasts_day_0600(), SPCOutlooks.forecasts_day_1300(), SPCOutlooks.forecasts_day_1630());
 
-(training_forecasts, validation_forecasts, _) = TrainingShared.forecasts_train_validation_test(forecasts_day; just_hours_near_storm_events = false);
+(_, href_validation_forecasts, href_test_forecasts) = TrainingShared.forecasts_train_validation_test(HREFPrediction2024.forecasts_day_with_sig_gated(); just_hours_near_storm_events = false);
 
-training_and_validation_forecasts = vcat(training_forecasts, validation_forecasts);
+(training_forecasts, validation_forecasts, test_forecasts) = TrainingShared.forecasts_train_validation_test(forecasts_day; just_hours_near_storm_events = false);
 
-length(training_and_validation_forecasts) # 3684
+spc_forecasts = vcat(training_forecasts, validation_forecasts);
+# spc_forecasts = vcat(validation_forecasts, test_forecasts);
+href_forecasts = vcat(href_validation_forecasts, href_test_forecasts);
+filter!(fcst -> fcst.run_hour == 0 || fcst.run_hour == 12, href_forecasts);
+href_valid_times = Set(map(Forecasts.valid_utc_datetime, href_forecasts));
+
+
+length(spc_forecasts) # 4121
+filter!(fcst -> fcst.run_hour == 6 || fcst.run_hour == 13 || fcst.run_hour == 16, spc_forecasts);
 
 # We don't have storm events past this time.
-cutoff = Dates.DateTime(2022, 6, 1, 12)
-training_and_validation_forecasts = filter(forecast -> Forecasts.valid_utc_datetime(forecast) < cutoff, training_and_validation_forecasts);
+cutoff = Dates.DateTime(2024, 2, 28, 12)
+filter!(forecast -> Forecasts.valid_utc_datetime(forecast) < cutoff, spc_forecasts);
+length(spc_forecasts) # 12355
+# length(spc_forecasts) # 4121
 
-length(training_and_validation_forecasts) # 3684
+ancient_cutoff = minimum(href_valid_times)
+filter!(fcst -> Forecasts.valid_utc_datetime(fcst) >= ancient_cutoff, spc_forecasts);
+length(spc_forecasts) # 5317
+# filter!(fcst -> Forecasts.valid_utc_datetime(fcst) in href_valid_times, spc_forecasts);
+# length(spc_forecasts) # 1530
 
-@time Forecasts.data(training_and_validation_forecasts[10]) # Check if a forecast loads
+
+@time Forecasts.data(spc_forecasts[10]) # Check if a forecast loads
 
 # Check that they look right
 # import PlotMap
-# test_data = Forecasts.data(training_and_validation_forecasts[10])
-# PlotMap.plot_debug_map("day_1_outlook", training_and_validation_forecasts[10].grid, test_data[:,1]); # grid so fine it takes FOREVER
+# test_data = Forecasts.data(spc_forecasts[10])
+# PlotMap.plot_debug_map("day_1_outlook", spc_forecasts[10].grid, test_data[:,1]); # grid so fine it takes FOREVER
 
 event_name_to_events = Dict(
   "tornado"     => StormEvents.conus_tornado_events(),
@@ -91,14 +110,14 @@ function stats_for_run_hours(run_hours)
 
   conus_verifiable_area = sum(SPCOutlooks.grid().point_areas_sq_miles[verifiable_grid_bitmask])
 
-  for forecast in filter(forecast -> forecast.run_hour in run_hours, training_and_validation_forecasts)
+  for forecast in filter(forecast -> forecast.run_hour in run_hours, spc_forecasts)
     # global total_areas
     # global painted_areas
     # global true_positive_areas
     # global false_negative_areas
     data = Forecasts.data(forecast)
 
-    Threads.@threads :static for model_i in 1:length(SPCOutlooks.models)
+    for model_i in 1:length(SPCOutlooks.models)
       event_name, _, _ = SPCOutlooks.models[model_i]
 
       forecast_labels = compute_forecast_labels(event_name, forecast) .> 0.5
@@ -148,6 +167,59 @@ function stats_for_run_hours(run_hours)
   end
 end
 
+# This run uses train+test outlooks mid 2018 forward through Feb 2024
+stats_for_run_hours([6,13,16])
+# event_name  threshold total_sq_mi  painted_sq_mi true_positive_sq_mi false_negative_sq_mi success_ratio POD           painting_ratio
+# tornado     0.02      1.2061881e10 2.8412976e8   1.5784944e7         6.186244e6           0.055555407   0.7184383     0.023556005
+# tornado     0.05      1.2061881e10 8.177357e7    1.0270495e7         1.1700692e7          0.12559676    0.4674529     0.0067795035
+# tornado     0.1       1.2061881e10 1.7196726e7   4.219835e6          1.7751352e7          0.24538596    0.19206223    0.0014257085
+# tornado     0.15      1.2061881e10 2.9425625e6   1.0770501e6         2.0894138e7          0.36602455    0.049021024   0.00024395552
+# tornado     0.3       1.2061881e10 346019.16     122450.07           2.1848738e7          0.35388234    0.0055732112  2.8686996e-5
+# tornado     0.45      1.2061881e10 27254.31      13652.455           2.1957536e7          0.5009283     0.00062137994 2.2595405e-6
+# tornado     0.6       1.2061881e10 0.0           0.0                 2.1971188e7          NaN           0.0           0.0
+# wind        0.05      1.2061881e10 8.5638445e8   1.2360508e8         3.9994028e7          0.14433363    0.7555364     0.07099924
+# wind        0.15      1.2061881e10 2.6033349e8   7.102062e7          9.257849e7           0.27280635    0.43411377    0.021583159
+# wind        0.3       1.2061881e10 4.1824292e7   1.9880982e7         1.4371813e8          0.4753453     0.12152255    0.0034674767
+# wind        0.45      1.2061881e10 4.3691175e6   2.9996668e6         1.6059944e8          0.6865612     0.01833547    0.0003622252
+# wind        0.6       1.2061881e10 0.0           0.0                 1.6359912e8          NaN           0.0           0.0
+# hail        0.05      1.2061881e10 6.3769126e8   5.6196052e7         1.6558335e7          0.08812423    0.77240777    0.05286831
+# hail        0.15      1.2061881e10 1.7990971e8   3.1488512e7         4.1265876e7          0.17502396    0.43280566    0.01491556
+# hail        0.3       1.2061881e10 1.6927426e7   5.7795855e6         6.6974804e7          0.3414332     0.07943968    0.0014033819
+# hail        0.45      1.2061881e10 811988.9      437482.9            7.2316904e7          0.53877944    0.006013148   6.731859e-5
+# hail        0.6       1.2061881e10 0.0           0.0                 7.275438e7           NaN           0.0           0.0
+# sig_tornado 0.1       1.2061881e10 1.2025556e7   1.2122925e6         2.4867822e6          0.10080968    0.32772857    0.0009969884
+# sig_wind    0.1       1.2061881e10 2.0994912e7   3.0060758e6         1.5903942e7          0.14318116    0.15896736    0.0017406001
+# sig_hail    0.1       1.2061881e10 3.8347812e7   3.6447568e6         7.9555585e6          0.09504471    0.31419462    0.003179256
+
+# START HERE use the above as the target warning ratios for SPC calibrating the 2024 models
+
+
+# This run uses train+test outlooks that match the HREF prediction train+test outlook days
+stats_for_run_hours([6,13,16])
+# event_name  threshold total_sq_mi painted_sq_mi true_positive_sq_mi false_negative_sq_mi success_ratio POD         painting_ratio
+# tornado     0.02      3.4708818e9 8.575273e7    4.4901015e6         1.9303551e6          0.052361038   0.699343    0.024706323
+# tornado     0.05      3.4708818e9 2.1862058e7   2.6562958e6         3.764161e6           0.121502556   0.41372383  0.006298704
+# tornado     0.1       3.4708818e9 3.9160808e6   895185.0            5.525272e6           0.22859207    0.13942699  0.0011282668
+# tornado     0.15      3.4708818e9 970760.3      314377.1            6.1060795e6          0.32384625    0.048964914 0.00027968694
+# tornado     0.3       3.4708818e9 0.0           0.0                 6.420457e6           NaN           0.0         0.0
+# tornado     0.45      3.4708818e9 0.0           0.0                 6.420457e6           NaN           0.0         0.0
+# tornado     0.6       3.4708818e9 0.0           0.0                 6.420457e6           NaN           0.0         0.0
+# wind        0.05      3.4708818e9 2.6531518e8   3.933181e7          1.1879465e7          0.14824559    0.7680303   0.07644028
+# wind        0.15      3.4708818e9 8.3116696e7   2.301698e7          2.8194292e7          0.2769237     0.44945145  0.023946851
+# wind        0.3       3.4708818e9 1.1524771e7   5.805673e6          4.54056e7            0.50375605    0.113367096 0.0033204157
+# wind        0.45      3.4708818e9 757690.94     531253.7            5.0680016e7          0.7011483     0.010373765 0.00021829926
+# wind        0.6       3.4708818e9 0.0           0.0                 5.121127e7           NaN           0.0         0.0
+# hail        0.05      3.4708818e9 2.0400774e8   1.8868254e7         4.9934865e6          0.092487924   0.7907325   0.058776923
+# hail        0.15      3.4708818e9 6.3102784e7   1.0602471e7         1.3259269e7          0.16801909    0.44432935  0.01818062
+# hail        0.3       3.4708818e9 6.203299e6    2.0280271e6         2.1833712e7          0.32692719    0.08499075  0.00178724
+# hail        0.45      3.4708818e9 105960.71     36829.402           2.382491e7           0.34757605    0.00154345  3.052847e-5
+# hail        0.6       3.4708818e9 0.0           0.0                 2.386174e7           NaN           0.0         0.0
+# sig_tornado 0.1       3.4708818e9 3.1467198e6   276810.25           654889.75            0.08796787    0.29710233  0.00090660533
+# sig_wind    0.1       3.4708818e9 5.0436185e6   740984.44           5.136818e6           0.14691524    0.12606487  0.001453123
+# sig_hail    0.1       3.4708818e9 1.2057391e7   1.0840122e6         2.6773982e6          0.08990438    0.28819302  0.0034738698
+
+
+
 # Run below uses outlooks from 2018-6-29 through 2022-5-31
 
 stats_for_run_hours([6])
@@ -174,6 +246,7 @@ stats_for_run_hours([6])
 # sig_tornado 0.1       2.7857797e9 2.4261432e6   206186.47           648654.5             0.08498528    0.24119863   0.00087090285
 # sig_wind    0.1       2.7857797e9 3.06824e6     359918.2            3.8815878e6          0.11730445    0.08485623   0.0011013936
 # sig_hail    0.1       2.7857797e9 6.755856e6    577385.6            1.8802576e6          0.08546447    0.23493469   0.002425122
+
 
 stats_for_run_hours([13])
 # Mon-Sat
