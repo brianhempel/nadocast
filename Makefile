@@ -52,6 +52,26 @@ lib/href_one_field_for_grid_cropped_3x_downsampled.grib2: lib/href_one_field_for
 	wgrib2 lib/href_one_field_for_grid.grib2 -new_grid_winds grid -new_grid lambert:265.000000:25.000000:25.000000:25.000000 234.906000:387:15237.000000 19.858000:226:15237.000000 lib/href_one_field_for_grid_cropped_3x_downsampled.grib2
 
 
+# wgrib2's -gridout hardcodes "%.3f" for the lat/lon columns, ~100 m, which is too coarse to
+# define a grid with. The geolocation behind it is far better than that: gctpc, proj4, and
+# wgrib2's internal code agree with each other (and with a from-scratch spherical Lambert) to
+# ~1e-13 deg, i.e. double-precision roundoff. Grib stores corner lat/lons in micro-degrees, so
+# %.6f prints the full native resolution and reproduces a grid's own corner exactly.
+#
+# The training_setup_* targets below patch Gridout.c before building. To fix an existing build:
+#
+# 	WGRIB2_SRC=~/grib2 WGRIB2_CC=gcc WGRIB2_FC=gfortran make gridout_precision
+#
+WGRIB2_SRC ?= ~/grib2
+WGRIB2_CC ?= gcc
+WGRIB2_FC ?= gfortran
+
+gridout_precision:
+	perl -pi -e 's/, %\.3f, %\.3f\\n/, %.6f, %.6f\\n/' $(WGRIB2_SRC)/wgrib2/Gridout.c
+	grep -q '%.6f, %.6f' $(WGRIB2_SRC)/wgrib2/Gridout.c # patch applied (or already was)
+	cd $(WGRIB2_SRC) && CC=$(WGRIB2_CC) FC=$(WGRIB2_FC) make
+
+
 training_setup_schooner:
 	mkdir ~/bin
 
@@ -60,6 +80,7 @@ training_setup_schooner:
 	ln -s $(pwd)/julia-1.7.3/bin/julia ~/bin/julia
 
 	curl https://www.ftp.cpc.ncep.noaa.gov/wd51we/wgrib2/wgrib2.tgz | tar -xvz
+	perl -pi -e 's/, %\.3f, %\.3f\\n/, %.6f, %.6f\\n/' grib2/wgrib2/Gridout.c # -gridout at grib's native micro-degrees; see gridout_precision below
 	cd grib2/
 	CC=gcc FC=gfortran make
 	ln -s $(pwd)/wgrib2/wgrib2 ~/bin/wgrib2
@@ -96,6 +117,7 @@ training_setup_aws:
 	# ln -s $(pwd)/julia-1.10.4/bin/julia ~/bin/julia
 
 	curl https://www.ftp.cpc.ncep.noaa.gov/wd51we/wgrib2/wgrib2.tgz | tar -xvz
+	perl -pi -e 's/, %\.3f, %\.3f\\n/, %.6f, %.6f\\n/' grib2/wgrib2/Gridout.c # -gridout at grib's native micro-degrees; see gridout_precision below
 	cd grib2/
 	CC=gcc FC=gfortran make
 	ln -s $(pwd)/wgrib2/wgrib2 ~/bin/wgrib2
@@ -143,6 +165,7 @@ training_setup_rhel:
 	ln -s $(pwd)/julia-1.10.4/bin/julia ~/bin/julia
 
 	curl https://www.ftp.cpc.ncep.noaa.gov/wd51we/wgrib2/wgrib2.tgz | tar -xvz
+	perl -pi -e 's/, %\.3f, %\.3f\\n/, %.6f, %.6f\\n/' ~/grib2/wgrib2/Gridout.c # -gridout at grib's native micro-degrees; see gridout_precision below
 	cd ~/grib2/ && CC=gcc FC=gfortran make
 	cd ~/grib2/ && ln -s $(pwd)/wgrib2/wgrib2 ~/bin/wgrib2
 
@@ -229,6 +252,7 @@ setup:
 	#
 	# curl https://www.ftp.cpc.ncep.noaa.gov/wd51we/wgrib2/wgrib2.tgz | tar -xvz
 	# sudo apt install -y gcc make gfortran cmake
+	# perl -pi -e 's/, %\.3f, %\.3f\\n/, %.6f, %.6f\\n/' grib2/wgrib2/Gridout.c # -gridout at grib's native micro-degrees; see gridout_precision below
 	# cd grib2/
 	# CC=gcc FC=gfortran make # CC=gcc-10 FC=gfortran-10 make on my Mac
 	# mkdir ~/bin
