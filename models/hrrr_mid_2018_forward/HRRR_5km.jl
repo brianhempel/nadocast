@@ -1,4 +1,4 @@
-module HRRR
+module HRRR_5km
 
 push!(LOAD_PATH, (@__DIR__) * "/../../lib")
 
@@ -19,6 +19,8 @@ import ThreeHourWindowForecasts
 #         LatD 38.500000 Latin1 38.500000 Latin2 38.500000
 #         LatSP 0.000000 LonSP 0.000000
 #         North Pole (1799 x 1059) Dx 3000.000000 m Dy 3000.000000 m mode 8
+
+# START HERE update grid comment
 
 # Uncommon layers:
 # UGRD:300 mb:hour fcst:
@@ -41,10 +43,12 @@ vector_wind_layers = [
   "STM:6000-0 m above ground:hour fcst:",
   "VCSH:1000-0 m above ground:hour fcst:", # VUCSH:1000-0 m above ground:hour fcst: and VVCSH:1000-0 m above ground:hour fcst: (special handling in FeatureEngineeringShared)
   "VCSH:6000-0 m above ground:hour fcst:", # VUCSH:6000-0 m above ground:hour fcst: and VVCSH:6000-0 m above ground:hour fcst: (special handling in FeatureEngineeringShared)
+  "MAXW:10 m above ground:hour fcst:",
+  "½STM½500mb", # mean between Bunkers and 500mb wind. HREF composite reflectivity movement near storm events is most correlated with this
 ]
 
 _forecasts = []
-downsample = 3
+downsample = 1
 
 function forecasts()
   if isempty(_forecasts)
@@ -72,14 +76,14 @@ function grid()
   example_forecast().grid
 end
 
-# I think https://rapidrefresh.noaa.gov/hrrr/GRIB2Table_hrrrncep_2d.txt explains the CAPE differences
+# https://github.com/NOAA-GSL/GSL-Regional-Model-Forum/discussions/33#discussioncomment-3402490 explains the CAPE differences
 
 lifted_index_key      = "LFTX:500-1000 mb:hour fcst:" # surface
 # best_lifted_index_key = "4LFTX:180-0 mb above ground:hour fcst:"
 sbcape_key            = "CAPE:surface:hour fcst:"
 mlcape_key            = "CAPE:90-0 mb above ground:hour fcst:"
 mulayercape_key       = "CAPE:180-0 mb above ground:hour fcst:"
-# mucape_key            = "CAPE:255-0 mb above ground:hour fcst:"
+mucape_key            = "CAPE:255-0 mb above ground:hour fcst:" # It's actually MU in lowest 300mb but they can only encode 255 in the data format lol
 sbcin_key             = "CIN:surface:hour fcst:"
 mlcin_key             = "CIN:90-0 mb above ground:hour fcst:"
 # mulayercin_key        = "CIN:180-0 mb above ground:hour fcst:"
@@ -135,9 +139,23 @@ function upstream_feature!(grid, get_layer, out, u_key, v_key, feature_key; hour
   )
 end
 
-# Some early experiments showed a preference for lifted index over CAPE, so try that here too
 interaction_terms = [
+  ("700-500mbLapseRate", (_, get_layer, out) -> FeatureEngineeringShared.lapse_rate!(get_layer, out, "700 mb", "500 mb")),
+  ("925-700mbLapseRate", (_, get_layer, out) -> FeatureEngineeringShared.lapse_rate!(get_layer, out, "925 mb", "700 mb")),
+
+  ("Wind10m", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:10 m above ground:hour fcst:").^2 .+ get_layer("VGRD:10 m above ground:hour fcst:").^2) ),
+  ("Wind80m", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:80 m above ground:hour fcst:").^2 .+ get_layer("VGRD:80 m above ground:hour fcst:").^2) ),
+  ("Wind1000mb", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:1000 mb:hour fcst:").^2 .+ get_layer("VGRD:1000 mb:hour fcst:").^2) ),
+  ("Wind925mb", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:925 mb:hour fcst:").^2 .+ get_layer("VGRD:925 mb:hour fcst:").^2) ),
+  ("Wind850mb", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:850 mb:hour fcst:").^2 .+ get_layer("VGRD:850 mb:hour fcst:").^2) ),
+  ("Wind700mb", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:700 mb:hour fcst:").^2 .+ get_layer("VGRD:700 mb:hour fcst:").^2) ),
+  ("Wind500mb", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:500 mb:hour fcst:").^2 .+ get_layer("VGRD:500 mb:hour fcst:").^2) ),
+  ("Wind250mb", (_, get_layer, out) -> out .= sqrt.(get_layer("UGRD:250 mb:hour fcst:").^2 .+ get_layer("VGRD:250 mb:hour fcst:").^2) ),
+
+
   ("BWD0-6km", (_, get_layer, out) -> compute_0_6km_BWD!(get_layer, out)),
+
+  # Some early experiments showed a preference for lifted index over CAPE, so try that here too
 
   # 0-1km EHI, roughly
   (    "SBCAPE*HLCY1000-0m", (_, get_layer, out) -> out .=       get_layer(sbcape_key)       .* get_layer(helicity1km_key)),
@@ -185,9 +203,30 @@ interaction_terms = [
   ("sqrtSBCAPE*BWD0-6km*HLCY1000-0m*(200+SBCIN)", (_, get_layer, out) -> out .= get_layer("sqrtSBCAPE*HLCY1000-0m*(200+SBCIN)") .* get_layer("BWD0-6km")),
   ("sqrtMLCAPE*BWD0-6km*HLCY1000-0m*(200+MLCIN)", (_, get_layer, out) -> out .= get_layer("sqrtMLCAPE*HLCY1000-0m*(200+MLCIN)") .* get_layer("BWD0-6km")),
 
+  # SHIP terms
+  # https://www.spc.noaa.gov/exper/mesoanalysis/help/help_sigh.html
+  # [(MUCAPE j/kg) * (Mixing Ratio of MU PARCEL g/kg) * (700-500mb LAPSE RATE c/km) * (-500mb TEMP C) * (0-6km Shear m/s) ] / 42,000,000
+  # "0-6 km shear is confined to a range of 7-27 m s-1, mixing ratio is confined to a range of 11-13.6 g kg-1, and the 500 mb temperature is set to -5.5 C for any warmer values."
+  # ignoring other adjustments
+
+  ("700-500mbLapseRate*BWD0-6km",                      (_, get_layer, out) -> out .= clamp.(get_layer("BWD0-6km"), 7f0, 27f0) .* get_layer("700-500mbLapseRate")),
+  ("700-500mbLapseRate*-Celcius500mb*BWD0-6km",        (_, get_layer, out) -> out .= get_layer("700-500mbLapseRate*BWD0-6km") .* (273.15f0 .- min.(get_layer("TMP:500 mb:hour fcst:"), -5.5f0 + 273.15f0))),
+  ("MUCAPE*BWD0-6km",                                  (_, get_layer, out) -> out .= get_layer(mucape_key) .* clamp.(get_layer("BWD0-6km"), 7f0, 27f0)),
+  ("MUCAPE*700-500mbLapseRate*BWD0-6km",               (_, get_layer, out) -> out .= get_layer(mucape_key) .* get_layer("700-500mbLapseRate*BWD0-6km")),
+  ("MUCAPE*700-500mbLapseRate*-Celcius500mb*BWD0-6km", (_, get_layer, out) -> out .= get_layer(mucape_key) .* get_layer("700-500mbLapseRate*-Celcius500mb*BWD0-6km")),
+
+  ("MUCAPE*MixingRatio925mb*700-500mbLapseRate*-Celcius500mb*BWD0-6km", (_, get_layer, out) -> out .= get_layer("MUCAPE*700-500mbLapseRate*-Celcius500mb*BWD0-6km") .* clamp.(FeatureEngineeringShared.mixing_ratio.(get_layer("DPT:925 mb:hour fcst:"), 925f0), 11f0, 13.6f0)),
+  ("MUCAPE*MixingRatio850mb*700-500mbLapseRate*-Celcius500mb*BWD0-6km", (_, get_layer, out) -> out .= get_layer("MUCAPE*700-500mbLapseRate*-Celcius500mb*BWD0-6km") .* clamp.(FeatureEngineeringShared.mixing_ratio.(get_layer("DPT:850 mb:hour fcst:"), 850f0), 11f0, 13.6f0)),
+
+  # low level wind fields
+  # Andy Wade's idea
+  ("MaxWind<=850mb", (_, get_layer, out) -> out .= max.(get_layer("Wind10m:hour fcst"), get_layer("Wind80m:hour fcst:"), get_layer("Wind1000mb:hour fcst:"), get_layer("Wind925mb:hour fcst:"), get_layer("Wind850mb:hour fcst:"))),
+  ("SumWind<=850mb", (_, get_layer, out) -> out .=   .+(get_layer("Wind10m:hour fcst"), get_layer("Wind80m:hour fcst:"), get_layer("Wind1000mb:hour fcst:"), get_layer("Wind925mb:hour fcst:"), get_layer("Wind850mb:hour fcst:"))),
+  ("MaxWind<=700mb", (_, get_layer, out) -> out .= max.(get_layer("MaxWind<=850mb"), get_layer("Wind700mb"))),
+  ("SumWind<=700mb", (_, get_layer, out) -> out .=   .+(get_layer("SumWind<=850mb"), get_layer("Wind700mb"))),
+
   ("SCPish(RM)", (_, get_layer, out) -> out .= get_layer(mulayercape_key) .* get_layer(helicity3km_key) .* get_layer("BWD0-6km") .* (1f0 / (1000f0 * 50f0 * 20f0))),
 
-  ("Divergence10m*10^5", (grid, get_layer, out) -> FeatureEngineeringShared.compute_divergence_threaded!(grid, out, get_layer("UGRD:10 m above ground:hour fcst:"), get_layer("VGRD:10 m above ground:hour fcst:"))),
   ("Divergence80m*10^5", (grid, get_layer, out) -> FeatureEngineeringShared.compute_divergence_threaded!(grid, out, get_layer("UGRD:80 m above ground:hour fcst:"), get_layer("VGRD:80 m above ground:hour fcst:"))),
 
   # Following SPC Mesoscale analysis page
@@ -195,7 +234,6 @@ interaction_terms = [
   ("Divergence250mb*10^5"                , (grid, get_layer, out) -> FeatureEngineeringShared.compute_divergence_threaded!(grid, out, get_layer("UGRD:250 mb:hour fcst:"), get_layer("VGRD:250 mb:hour fcst:"))),
   ("DifferentialDivergence250-850mb*10^5", (grid, get_layer, out) -> out .= get_layer("Divergence250mb*10^5") - get_layer("Divergence850mb*10^5")),
 
-  ("ConvergenceOnly10m*10^5"  , (grid, get_layer, out) -> out .= max.(0f0, 0f0 .- get_layer("Divergence10m*10^5"  ))),
   ("ConvergenceOnly80m*10^5"  , (grid, get_layer, out) -> out .= max.(0f0, 0f0 .- get_layer("Divergence80m*10^5"  ))),
   ("ConvergenceOnly850mb*10^5", (grid, get_layer, out) -> out .= max.(0f0, 0f0 .- get_layer("Divergence850mb*10^5"))),
 
@@ -205,6 +243,11 @@ interaction_terms = [
   ("AbsVorticity500mb*10^5", (grid, get_layer, out) -> FeatureEngineeringShared.compute_abs_vorticity_threaded!(grid, out, get_layer("UGRD:500 mb:hour fcst:"           ), get_layer("VGRD:500 mb:hour fcst:"           ))),
   ("AbsVorticity250mb*10^5", (grid, get_layer, out) -> FeatureEngineeringShared.compute_abs_vorticity_threaded!(grid, out, get_layer("UGRD:250 mb:hour fcst:"           ), get_layer("VGRD:250 mb:hour fcst:"           ))),
 
+  # Half-half mix for storm motion
+
+  ("U½STM½500mb", (_, get_layer, out) -> out .= 0.5f0 .* (get_layer("USTM:6000-0 m above ground:hour fcst:") .+ get_layer("UGRD:500 mb:hour fcst:"))),
+  ("V½STM½500mb", (_, get_layer, out) -> out .= 0.5f0 .* (get_layer("VSTM:6000-0 m above ground:hour fcst:") .+ get_layer("VGRD:500 mb:hour fcst:"))),
+
   # Earlier experiments seemed to have trouble with conditions where supercells moved off fronts.
   #
   # Latent supercell indicator based on SCP and convergence upstream (following storm motion).
@@ -212,10 +255,6 @@ interaction_terms = [
   # Should follow goldilocks principle: too much and too little are both bad.
 
   ("SCPish(RM)>1", (grid, get_layer, out) -> out .= Float32.(meanify_25mi(grid, get_layer("SCPish(RM)")) .> 1f0)),
-
-  ("StormUpstream10mConvergence3hrGatedBySCP"                 , (grid, get_layer, out) ->                  storm_upstream_feature_gated_by_SCP!(grid, get_layer, out, "ConvergenceOnly10m*10^5"             , hours = 3)),
-  ("StormUpstream10mConvergence6hrGatedBySCP"                 , (grid, get_layer, out) ->                  storm_upstream_feature_gated_by_SCP!(grid, get_layer, out, "ConvergenceOnly10m*10^5"             , hours = 6)),
-  ("StormUpstream10mConvergence9hrGatedBySCP"                 , (grid, get_layer, out) ->                  storm_upstream_feature_gated_by_SCP!(grid, get_layer, out, "ConvergenceOnly10m*10^5"             , hours = 9)),
 
   ("StormUpstream80mConvergence3hrGatedBySCP"                 , (grid, get_layer, out) ->                  storm_upstream_feature_gated_by_SCP!(grid, get_layer, out, "ConvergenceOnly80m*10^5"             , hours = 3)),
   ("StormUpstream80mConvergence6hrGatedBySCP"                 , (grid, get_layer, out) ->                  storm_upstream_feature_gated_by_SCP!(grid, get_layer, out, "ConvergenceOnly80m*10^5"             , hours = 6)),
@@ -231,22 +270,17 @@ interaction_terms = [
 
   # Low level upstream features. What kind of air is the storm ingesting?
 
-  ("UpstreamSBCAPE1hr", (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, surface_u_key      , surface_v_key      , sbcape_key      , hours = 1)),
   ("UpstreamSBCAPE2hr", (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, surface_u_key      , surface_v_key      , sbcape_key      , hours = 2)),
 
-  ("UpstreamMLCAPE1hr", (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, mlcape_key      , hours = 1)),
   ("UpstreamMLCAPE2hr", (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, mlcape_key      , hours = 2)),
 
-  ("UpstreamLFTX1hr"  , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, lifted_index_key, hours = 1)),
   ("UpstreamLFTX2hr"  , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, lifted_index_key, hours = 2)),
 
   ("Upstream2mDPT1hr" , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, dpt_key         , hours = 1)),
   ("Upstream2mDPT2hr" , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, dpt_key         , hours = 2)),
 
-  ("Upstream2mRH1hr"  , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, rh_key          , hours = 1)),
   ("Upstream2mRH2hr"  , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, rh_key          , hours = 2)),
 
-  ("UpstreamPRATE1hr" , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, percip_rate_key , hours = 1)),
   ("UpstreamPRATE2hr" , (grid, get_layer, out) -> upstream_feature!(grid, get_layer, out, above_surface_u_key, above_surface_v_key, percip_rate_key , hours = 2)),
 ]
 
@@ -268,14 +302,14 @@ end
 #   FeatureEngineeringShared.feature_i_to_name(inventory, layer_blocks_to_make, feature_i)
 # end
 
+# START HERE
+# redo common_layers
 
 common_layers = filter(line -> line != "", split(read(open((@__DIR__) * "/common_layers.txt"), String), "\n"))
 
 function reload_forecasts()
-  # HRRR_1 contains runs through 2018-10
-  # HRRR_2 contains runs 2018-11 and forward
   hrrr_paths = vcat(
-    Grib2.all_grib2_file_paths_in("$(forecasts_root())/HRRR_1/hrrr"),
+    # Grib2.all_grib2_file_paths_in("$(forecasts_root())/HRRR_1/hrrr"),
     Grib2.all_grib2_file_paths_in("$(forecasts_root())/HRRR_2/hrrr")
   )
 
@@ -287,9 +321,16 @@ function reload_forecasts()
 
   for hrrr_path in hrrr_paths
     # println(hrrr_path)
-    # "/Volumes/HRRR_1/hrrr/201607/20160715/hrrr_conus_sfc_20160715_t08z_f12.grib2"
+    # "/Volumes/HRRR_1/hrrr/201607/20160715/hrrr_conus_sfc_5km_20160715_t08z_f12.grib2"
 
-    year_str, month_str, day_str, run_hour_str, forecast_hour_str = match(r"/hrrr_conus_sfc_(\d\d\d\d)(\d\d)(\d\d)_t(\d\d)z_f(\d\d)\.gri?b2", hrrr_path).captures
+    m = match(r"/hrrr_conus_sfc_5km_(\d\d\d\d)(\d\d)(\d\d)_t(\d\d)z_f(\d\d)\.gri?b2", hrrr_path)
+
+    # Skip the non-5km files
+    if isnothing(m)
+      continue
+    end
+
+    year_str, month_str, day_str, run_hour_str, forecast_hour_str = m.captures
 
     run_year      = parse(Int64, year_str)
     run_month     = parse(Int64, month_str)
@@ -341,4 +382,4 @@ function reload_forecasts()
   _forecasts
 end
 
-end # module HRRR
+end # module HRRR_5km
