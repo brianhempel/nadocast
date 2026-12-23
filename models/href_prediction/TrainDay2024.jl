@@ -376,6 +376,8 @@ day_validation_forecasts_0z_12z = filter(forecast -> forecast.run_hour == 0 || f
 length(day_validation_forecasts_0z_12z) # Expected: 505
 #
 
+ENV["FORECAST_DISK_PREFETCH"] = "false"
+
 # rm("day_validation_forecasts_0z_12z_with_sig_gated_2024"; recursive = true)
 
 X, Ys, weights =
@@ -400,20 +402,22 @@ function test_predictive_power(forecasts, X, Ys, weights)
 end
 test_predictive_power(day_validation_forecasts_0z_12z, X, Ys, weights)
 
-# tornado (20606.0)                         feature 1 TORPROB:calculated:hour fcst:calculated_prob:                    AU-PR-curve: 0.1562636
-# wind (148934.0)                           feature 2 WINDPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.40284145
-# wind_adj (53051.016)                      feature 3 WINDPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.24262798 (lol trivially worse)
-# hail (67838.0)                            feature 4 HAILPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.26647338
-# sig_tornado (2681.0)                      feature 5 STORPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.090377256 (slightly worse)
-# sig_wind (17640.0)                        feature 6 SWINDPRO:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.08896147 (slightly worse)
-# sig_wind_adj (6668.761)                   feature 7 SWINDPRO:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.09988912
-# sig_hail (9334.0)                         feature 8 SHAILPRO:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.08331046
-# sig_tornado_gated_by_tornado (2681.0)     feature 9 STORPROB:calculated:hour fcst:calculated_prob:gated by tornado   AU-PR-curve: 0.086182915 (worse)
-# sig_wind_gated_by_wind (17640.0)          feature 10 SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind     AU-PR-curve: 0.088962585
-# sig_wind_adj_gated_by_wind_adj (6668.761) feature 11 SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.099981256
-# sig_hail_gated_by_hail (9334.0)           feature 12 SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail     AU-PR-curve: 0.083310924
+# tornado (26090.0)                         feature 1 TORPROB:calculated:hour fcst:calculated_prob:                    AU-PR-curve: 0.15439717
+# wind (210196.0)                           feature 2 WINDPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.42125148
+# wind_adj (76921.27)                       feature 3 WINDPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.2650527
+# hail (97059.0)                            feature 4 HAILPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.2935156
+# sig_tornado (3437.0)                      feature 5 STORPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.08877188
+# sig_wind (23922.0)                        feature 6 SWINDPRO:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.094609395 **a little worse**
+# sig_wind_adj (9466.223)                   feature 7 SWINDPRO:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.08088597
+# sig_hail (14244.0)                        feature 8 SHAILPRO:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.09955811
+# tornado_life_risk (990.11566)             feature 9 STORPROB:calculated:hour fcst:calculated_prob:                   AU-PR-curve: 0.027754338
+# sig_tornado_gated_by_tornado (3437.0)     feature 10 STORPROB:calculated:hour fcst:calculated_prob:gated by tornado  AU-PR-curve: 0.085489005 **a little worse**
+# sig_wind_gated_by_wind (23922.0)          feature 11 SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind     AU-PR-curve: 0.0946151   **a little worse**
+# sig_wind_adj_gated_by_wind_adj (9466.223) feature 12 SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.08088619
+# sig_hail_gated_by_hail (14244.0)          feature 13 SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail     AU-PR-curve: 0.09956171
 
 
+# Confirm that each model is the best predictor for its hazard
 function test_predictive_power_all(forecasts, X, Ys, weights)
   inventory = Forecasts.inventory(forecasts[1])
 
@@ -432,102 +436,131 @@ function test_predictive_power_all(forecasts, X, Ys, weights)
 end
 test_predictive_power_all(day_validation_forecasts_0z_12z, X, Ys, weights)
 
-# tornado (20606.0)     feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.1562636 ***best tor***
-# tornado (20606.0)     feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.043532312
-# tornado (20606.0)     feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.02481927
-# tornado (20606.0)     feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.035571136
-# tornado (20606.0)     feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.12339083
-# tornado (20606.0)     feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.04694929
-# tornado (20606.0)     feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.02226341
-# tornado (20606.0)     feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.03144813
-# tornado (20606.0)     feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.12253535
-# tornado (20606.0)     feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.046951354
-# tornado (20606.0)     feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.022343898
-# tornado (20606.0)     feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.0314522
-# wind (148934.0)       feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.21884723
-# wind (148934.0)       feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.40284145 ***best wind***
-# wind (148934.0)       feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.2584484
-# wind (148934.0)       feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.16652994
-# wind (148934.0)       feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.20128852
-# wind (148934.0)       feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.3097344
-# wind (148934.0)       feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.21550208
-# wind (148934.0)       feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.1342677
-# wind (148934.0)       feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.20174475
-# wind (148934.0)       feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.30975288
-# wind (148934.0)       feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.21603344
-# wind (148934.0)       feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.13430235
-# wind_adj (53051.0)    feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.058999192
-# wind_adj (53051.0)    feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.10225016
-# wind_adj (53051.0)    feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.24262798 ***best wind_adj***
-# wind_adj (53051.0)    feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.085828975
-# wind_adj (53051.0)    feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.05999237
-# wind_adj (53051.0)    feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.16412897
-# wind_adj (53051.0)    feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.2267024
-# wind_adj (53051.0)    feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.079858676
-# wind_adj (53051.0)    feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.060000226
-# wind_adj (53051.0)    feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.16413383
-# wind_adj (53051.0)    feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.22707203
-# wind_adj (53051.0)    feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.07986895
-# hail (67838.0)        feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.10647426
-# hail (67838.0)        feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.10877037
-# hail (67838.0)        feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.10454446
-# hail (67838.0)        feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.26647338 ***best hail***
-# hail (67838.0)        feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.09519305
-# hail (67838.0)        feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.11641565
-# hail (67838.0)        feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.089664355
-# hail (67838.0)        feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.2156373
-# hail (67838.0)        feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.094946325
-# hail (67838.0)        feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.11642344
-# hail (67838.0)        feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.08992765
-# hail (67838.0)        feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.21564318
-# sig_tornado (2681.0)  feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.08047178
-# sig_tornado (2681.0)  feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.0105957985
-# sig_tornado (2681.0)  feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.0038604557
-# sig_tornado (2681.0)  feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.006307488
-# sig_tornado (2681.0)  feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.090377256 *** best sigtor***
-# sig_tornado (2681.0)  feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.01017822
-# sig_tornado (2681.0)  feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.0035990349
-# sig_tornado (2681.0)  feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.0047108326
-# sig_tornado (2681.0)  feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.086182915 (not best sigtor)
-# sig_tornado (2681.0)  feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.010178301
-# sig_tornado (2681.0)  feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.0036122631
-# sig_tornado (2681.0)  feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.004711013
-# sig_wind (17640.0)    feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.03967122
-# sig_wind (17640.0)    feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.055467352
-# sig_wind (17640.0)    feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.08614578
-# sig_wind (17640.0)    feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.034115303
-# sig_wind (17640.0)    feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.03795299
-# sig_wind (17640.0)    feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.08896147
-# sig_wind (17640.0)    feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.09034605
-# sig_wind (17640.0)    feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.030208504
-# sig_wind (17640.0)    feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.038092896
-# sig_wind (17640.0)    feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.088962585 (not best sigwind)
-# sig_wind (17640.0)    feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.09047847 ***best sigwind***
-# sig_wind (17640.0)    feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.030211626
-# sig_wind_adj (6669.0) feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.008668457
-# sig_wind_adj (6669.0) feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.016446035
-# sig_wind_adj (6669.0) feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.07514209
-# sig_wind_adj (6669.0) feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.01625834
-# sig_wind_adj (6669.0) feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.009581744
-# sig_wind_adj (6669.0) feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.04095978
-# sig_wind_adj (6669.0) feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.09988912
-# sig_wind_adj (6669.0) feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.015817167
-# sig_wind_adj (6669.0) feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.009581198
-# sig_wind_adj (6669.0) feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.040960137
-# sig_wind_adj (6669.0) feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.099981256 ***best sigwind_adj***
-# sig_wind_adj (6669.0) feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.015818216
-# sig_hail (9334.0)     feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.021061353
-# sig_hail (9334.0)     feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.016394684
-# sig_hail (9334.0)     feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.019656738
-# sig_hail (9334.0)     feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.07716082
-# sig_hail (9334.0)     feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.018596077
-# sig_hail (9334.0)     feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.026459418
-# sig_hail (9334.0)     feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.01787866
-# sig_hail (9334.0)     feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.08331046
-# sig_hail (9334.0)     feature 9 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado     AU-PR-curve: 0.018399393
-# sig_hail (9334.0)     feature 10 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.026460137
-# sig_hail (9334.0)     feature 11 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.017912706
-# sig_hail (9334.0)     feature 12 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.083310924 ***best sighail***
+# tornado (26090.0)             feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.15439717   **best tor**
+# tornado (26090.0)             feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.043239437
+# tornado (26090.0)             feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.028644519
+# tornado (26090.0)             feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.0330113
+# tornado (26090.0)             feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.12339724
+# tornado (26090.0)             feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.046530373
+# tornado (26090.0)             feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.024138816
+# tornado (26090.0)             feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.030051515
+# tornado (26090.0)             feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.1115702
+# tornado (26090.0)             feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.12280046
+# tornado (26090.0)             feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.046535145
+# tornado (26090.0)             feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.024139745
+# tornado (26090.0)             feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.030053573
+
+# wind (210196.0)               feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.21774895
+# wind (210196.0)               feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.42125148   **best wind**
+# wind (210196.0)               feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.27549118
+# wind (210196.0)               feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.18200561
+# wind (210196.0)               feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.21462896
+# wind (210196.0)               feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.32415658
+# wind (210196.0)               feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.23587184
+# wind (210196.0)               feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.1462649
+# wind (210196.0)               feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.20917715
+# wind (210196.0)               feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.2151922
+# wind (210196.0)               feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.3241923
+# wind (210196.0)               feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.23587973
+# wind (210196.0)               feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.14627665
+
+# wind_adj (76921.27)           feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.068739906
+# wind_adj (76921.27)           feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.124246076
+# wind_adj (76921.27)           feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.2650527    **best wind_adj**
+# wind_adj (76921.27)           feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.097053096
+# wind_adj (76921.27)           feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.070852846
+# wind_adj (76921.27)           feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.20019573
+# wind_adj (76921.27)           feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.24737817
+# wind_adj (76921.27)           feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.090980075
+# wind_adj (76921.27)           feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.06889586
+# wind_adj (76921.27)           feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.07090963
+# wind_adj (76921.27)           feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.20021135
+# wind_adj (76921.27)           feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.24738035
+# wind_adj (76921.27)           feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.09098655
+
+# hail (97059.0)                feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.114441745
+# hail (97059.0)                feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.10647271
+# hail (97059.0)                feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.11113228
+# hail (97059.0)                feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.2935156   **best hail**
+# hail (97059.0)                feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.109545216
+# hail (97059.0)                feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.12357505
+# hail (97059.0)                feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.109015584
+# hail (97059.0)                feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.24077933
+# hail (97059.0)                feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.10586817
+# hail (97059.0)                feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.10962161
+# hail (97059.0)                feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.12359061
+# hail (97059.0)                feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.1090188
+# hail (97059.0)                feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.24078749
+
+# sig_tornado (3437.0)          feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.0711216
+# sig_tornado (3437.0)          feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.010839368
+# sig_tornado (3437.0)          feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.007630502
+# sig_tornado (3437.0)          feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.0076202205
+# sig_tornado (3437.0)          feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.08877188   **best sig_tor**
+# sig_tornado (3437.0)          feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.010034096
+# sig_tornado (3437.0)          feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.0035730149
+# sig_tornado (3437.0)          feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.0055572893
+# sig_tornado (3437.0)          feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.07026242
+# sig_tornado (3437.0)          feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.085489005
+# sig_tornado (3437.0)          feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.01003497
+# sig_tornado (3437.0)          feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.0035731106
+
+# sig_wind (23922.0)            feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.03879364
+# sig_wind (23922.0)            feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.05957503
+# sig_wind (23922.0)            feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.085926175
+# sig_wind (23922.0)            feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.034781203
+# sig_wind (23922.0)            feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.038708575
+# sig_wind (23922.0)            feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.094609395
+# sig_wind (23922.0)            feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.08941271
+# sig_wind (23922.0)            feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.031753957
+# sig_wind (23922.0)            feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.039801206
+# sig_wind (23922.0)            feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.03880995
+# sig_wind (23922.0)            feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.0946151    **best sig_wind**
+# sig_wind (23922.0)            feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.08941339
+# sig_wind (23922.0)            feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.031756055
+
+# sig_wind_adj (9466.223)       feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.009458955
+# sig_wind_adj (9466.223)       feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.019649938
+# sig_wind_adj (9466.223)       feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.06714469
+# sig_wind_adj (9466.223)       feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.017024806
+# sig_wind_adj (9466.223)       feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.011092187
+# sig_wind_adj (9466.223)       feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.051143087
+# sig_wind_adj (9466.223)       feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.08088597
+# sig_wind_adj (9466.223)       feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.016865123
+# sig_wind_adj (9466.223)       feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.011133731
+# sig_wind_adj (9466.223)       feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.011099795
+# sig_wind_adj (9466.223)       feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.051145386
+# sig_wind_adj (9466.223)       feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.08088619   **best sig_wind_adj**
+# sig_wind_adj (9466.223)       feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.016866075
+
+# sig_hail (14244.0)            feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.024249524
+# sig_hail (14244.0)            feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.017624443
+# sig_hail (14244.0)            feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.024349688
+# sig_hail (14244.0)            feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.10070286   **best sig_hail**
+# sig_hail (14244.0)            feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.023160065
+# sig_hail (14244.0)            feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.029157918
+# sig_hail (14244.0)            feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.031976044
+# sig_hail (14244.0)            feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.09955811   (NOT best sig_hail)
+# sig_hail (14244.0)            feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.023632674
+# sig_hail (14244.0)            feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.02319085
+# sig_hail (14244.0)            feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.029160859
+# sig_hail (14244.0)            feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.03197643
+# sig_hail (14244.0)            feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.09956171
+
+# tornado_life_risk (990.11566) feature 1 tornado TORPROB:calculated:hour fcst:calculated_prob:                                           AU-PR-curve: 0.020596178
+# tornado_life_risk (990.11566) feature 2 wind WINDPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.0023337384
+# tornado_life_risk (990.11566) feature 3 wind_adj WINDPROB:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.0012942621
+# tornado_life_risk (990.11566) feature 4 hail HAILPROB:calculated:hour fcst:calculated_prob:                                             AU-PR-curve: 0.0027819653
+# tornado_life_risk (990.11566) feature 5 sig_tornado STORPROB:calculated:hour fcst:calculated_prob:                                      AU-PR-curve: 0.035533976   **best tornado_life_risk**
+# tornado_life_risk (990.11566) feature 6 sig_wind SWINDPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.0026588053
+# tornado_life_risk (990.11566) feature 7 sig_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:                                     AU-PR-curve: 0.00090751954
+# tornado_life_risk (990.11566) feature 8 sig_hail SHAILPRO:calculated:hour fcst:calculated_prob:                                         AU-PR-curve: 0.0017851962
+# tornado_life_risk (990.11566) feature 9 tornado_life_risk STORPROB:calculated:hour fcst:calculated_prob:                                AU-PR-curve: 0.027754338   (NOT best tornado_life_risk)
+# tornado_life_risk (990.11566) feature 10 sig_tornado_gated_by_tornado STORPROB:calculated:hour fcst:calculated_prob:gated by tornado    AU-PR-curve: 0.032055076
+# tornado_life_risk (990.11566) feature 11 sig_wind_gated_by_wind SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind             AU-PR-curve: 0.0026590533
+# tornado_life_risk (990.11566) feature 12 sig_wind_adj_gated_by_wind_adj SWINDPRO:calculated:hour fcst:calculated_prob:gated by wind_adj AU-PR-curve: 0.0009075474
+# tornado_life_risk (990.11566) feature 13 sig_hail_gated_by_hail SHAILPRO:calculated:hour fcst:calculated_prob:gated by hail             AU-PR-curve: 0.0017852398
+
 
 
 # test y vs ŷ
