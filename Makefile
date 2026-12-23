@@ -182,16 +182,19 @@ training_setup_rhel:
 setup_data_webserver:
 	ssh -i ~/.ssh/id_rsa root@data.nadocast.com
 
+	apt update && apt full-upgrade
 	adduser web # do remember the pw
-	sudo setcap CAP_NET_BIND_SERVICE=+eip /usr/bin/miniserve # let it bind port 80
-	# usermod -aG sudo web
+	usermod -aG sudo web # root ssh gets turned off below, so web needs sudo
 	cp -r .ssh /home/web/
 	mkdir /home/web/forecasts
-	sudo chown -R web:web /home/web/.ssh /home/web/forecasts
+	chown -R web:web /home/web/.ssh /home/web/forecasts
+	chmod 755 /home/web # so the miniserve user can read forecasts/
 
 	# Still as root...
-	curl -L https://github.com/svenstaro/miniserve/releases/download/v0.19.4/miniserve-v0.19.4-x86_64-unknown-linux-musl > /usr/bin/miniserve
+	# miniserve doesn't update itself. Check for new releases now and then.
+	curl -fL https://github.com/svenstaro/miniserve/releases/download/v0.35.0/miniserve-0.35.0-x86_64-unknown-linux-musl > /usr/bin/miniserve
 	chmod +x /usr/bin/miniserve
+	adduser --system --group --no-create-home miniserve # don't run it as web, web can sudo
 	# curl -L https://github.com/svenstaro/miniserve/raw/26395cd3595db1988fa64d7c8c0bc814c6631548/packaging/miniserve%40.service > /etc/systemd/system/miniserve@.service
 	vim /etc/systemd/system/miniserve@.service
 	# [Unit]
@@ -202,17 +205,67 @@ setup_data_webserver:
 	# [Service]
 	# ExecStart=/usr/bin/miniserve --enable-tar --enable-tar-gz --enable-zip --show-wget-footer --no-symlinks --port 80 --dirs-first -- %I
 	# Restart=on-failure
-	# User=web
-	# Group=web
+	# User=miniserve
+	# Group=miniserve
+	# # let it bind port 80
+	# AmbientCapabilities=CAP_NET_BIND_SERVICE
+	# CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+	# # sandbox. Don't add MemoryDenyWriteExecute, it crashes miniserve.
+	# NoNewPrivileges=yes
+	# ProtectSystem=strict
+	# ProtectHome=read-only
+	# PrivateTmp=yes
+	# PrivateDevices=yes
+	# ProtectKernelTunables=yes
+	# ProtectKernelModules=yes
+	# ProtectControlGroups=yes
+	# RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+	# RestrictNamespaces=yes
+	# RestrictRealtime=yes
+	# RestrictSUIDSGID=yes
+	# LockPersonality=yes
+	# SystemCallArchitectures=native
+	# SystemCallFilter=@system-service
 
 	# [Install]
 	# WantedBy=multi-user.target
+	systemctl daemon-reload
 	systemctl enable miniserve@-home-web-forecasts
 	systemctl start miniserve@-home-web-forecasts
 	systemctl status miniserve@-home-web-forecasts
 
+	# Firewall. Don't use "ufw limit" on 22, we publish with many rsyncs at once.
+	ufw allow 22/tcp
+	ufw allow 80/tcp
+	ufw enable
+
+	# Security updates install themselves. Let them reboot when needed (server is UTC).
+	vim /etc/apt/apt.conf.d/52nadocast-auto-reboot
+	# Unattended-Upgrade::Automatic-Reboot "true";
+	# Unattended-Upgrade::Automatic-Reboot-Time "10:00";
+
+	# With only 512MB of RAM, Ubuntu's default initrd (~110MB) runs out of memory at boot. Make a small one.
+	echo "MODULES=list" > /etc/initramfs-tools/conf.d/zz-nadocast-small
+	printf "virtio_pci\nvirtio_blk\nvirtio_scsi\nvirtio_net\next4\n" >> /etc/initramfs-tools/modules
+	vim /etc/default/grub.d/99-nadocast.cfg # always use the initrd; show a 10s menu in the console
+	# GRUB_FORCE_PARTUUID=
+	# GRUB_DEFAULT=0
+	# GRUB_TIMEOUT_STYLE=menu
+	# GRUB_TIMEOUT=10
+	# GRUB_RECORDFAIL_TIMEOUT=10
+	update-initramfs -u -k all
+	update-grub
+	ls -lh /boot/initrd.img-* # must be ~50MB or less BEFORE rebooting
+	# If it won't boot: RamNode panel > Rescue > Debian image. The server's disk is /dev/vdb1.
+
+	# In another terminal, make sure web can log in and sudo. THEN turn off root ssh:
+	echo "PermitRootLogin no" > /etc/ssh/sshd_config.d/10-nadocast.conf
+	sshd -t && systemctl reload ssh
+
 	ssh -i ~/.ssh/id_rsa web@data.nadocast.com
 	echo "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7ipPlBHZ8OwFc/updNsGshLUsDIgdwYWhXEFnu159NJiYG/gSU9aRw80V0r9MmOGOH8pY6EiTfK+hNTRxZ4pUlWHONglICMjj1d8PTqsr7V53CqjC7gB4vAWVlw1CTdTNN13nyI6aCOOjFy4kQoMp7a8GJQSyrRDBDqeE1zUk8rOBqI+wm70Vb0yq5LzA4v0D6GUJ48gMjG3OX30p/fNaqYbunucLKz0RjKyoleR0JLzqmq36ck1LgOuvYMhUK14IaicDA3Y/JNi4KEHoUDrLZFehJoruPTGNQX+82jnUP7axeQ45yblpzWOZWzcaKrrJATTznkKBN/j9rx+3YxVKXZl+QNbXKkfbClcUjUNGdD7YfiTYOEC1BNjM9MPdArh0jAqFBeDcIbDLlTrHpbbooT95PDPUB3B4vXFmNsWxpgsSHPS+gEPGhwrxFBfNqhwNvDitTkkKYVIqIbivyNyQJN9xu0SNpqFTjWhtjeRsTqOtASC5ad/HVtkayLaBORM= brian@nadocaster2" >> .ssh/authorized_keys
+	# also add ~/.ssh/id_rsa.pub from nadocaster3
+	# Leave TCP forwarding on in sshd: nadocaster2/3 keep reverse tunnels open on 2222/2223.
 
 	# rsync -r --perms --chmod=a+rx forecasts/* web@data.nadocast.com:~/forecasts/
 
