@@ -120,8 +120,9 @@ CORNERS = {
 # To find the coarse SW corner we let wgrib2 do all the geolocation: build a probe grid with the
 # same projection and corner as REFS but half the spacing, where the center of the SW NxN
 # block lands exactly on index (N,N), then crop there and read the corner back out of the
-# grib header at full micro-degree precision. (-gridout only prints 3 decimals, ~100m,
-# which is too coarse to define a grid with, and can't represent the 4x4 center at all.)
+# grib header at full micro-degree precision. (Stock -gridout only prints 3 decimals, ~100m,
+# which is too coarse to define a grid with, and can't represent the 4x4 center at all. The
+# `make gridout_precision` patch raises it to micro-degrees, but the probe doesn't need it.)
 #
 # CORNERS = Dir.mktmpdir do |dir|
 #   probe = File.join(dir, "probe.grb2")
