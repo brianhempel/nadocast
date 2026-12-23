@@ -303,23 +303,38 @@ function instantish_distance((lat1, lon1), (lat2, lon2))
   √((k1*dlat)^2 + (k2*dlon)^2) * 1000.0
 end
 
-import Proj4
+import Proj
 
-wgs84 = Proj4.Projection("+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs")
-# Julia wrapper doesn't set the geod by default :(
-major_axis, eccentricity_squared = Proj4._get_spheroid_defn(wgs84.rep)
-wgs84.geod = Proj4.geod_geodesic(major_axis, 1-sqrt(1-eccentricity_squared))
+# PROJ's geodesic routines. (Proj is the successor to Proj4, which has no Apple Silicon binaries.)
+const wgs84_geod = Ref{Proj.geod_geodesic}()
+
+function __init__()
+  # Must run every time the module loads, not only when it precompiles: geod_init also sets up
+  # static constants inside libproj, and without those the geodesic routines return NaNs.
+  Proj.geod_init(wgs84_geod, 6378137.0, 1/298.257223563) # semi-major axis (meters), flattening
+end
+
+# Returns (distance in meters, azimuth at point 1, azimuth at point 2)
+function geod_inverse(lat1 :: Float64, lon1 :: Float64, lat2 :: Float64, lon2 :: Float64) :: Tuple{Float64,Float64,Float64}
+  distance, azimuth1, azimuth2 = Ref{Cdouble}(), Ref{Cdouble}(), Ref{Cdouble}()
+  Proj.geod_inverse(wgs84_geod, lat1, lon1, lat2, lon2, distance, azimuth1, azimuth2)
+  (distance[], azimuth1[], azimuth2[])
+end
+
+# Returns the (lat, lon) reached by going the given meters from the point along the azimuth
+function geod_direct(lat :: Float64, lon :: Float64, azimuth :: Float64, meters :: Float64) :: Tuple{Float64,Float64}
+  out_lat, out_lon = Ref{Cdouble}(), Ref{Cdouble}()
+  Proj.geod_direct(wgs84_geod, lat, lon, azimuth, meters, out_lat, out_lon, C_NULL)
+  (out_lat[], out_lon[])
+end
 
 function ratio_on_segment((lat1, lon1) :: Tuple{Float64,Float64}, (lat2, lon2) :: Tuple{Float64,Float64}, ratio :: Float64) :: Tuple{Float64,Float64}
-  Proj4.geod_geodesic(major_axis, 1-sqrt(1-eccentricity_squared)) # Omit this line and you get NaNs below. Compiler bug? Almost certainly.
-  distance, point_1_azimuth, point_2_azimuth = Proj4._geod_inverse(wgs84.geod, [lon1, lat1], [lon2, lat2])
+  distance, point_1_azimuth, point_2_azimuth = geod_inverse(lat1, lon1, lat2, lon2)
   if isnan(point_1_azimuth) || isnan(point_2_azimuth)
     println("NaN in GeoUtils.ratio_on_segment!")
     println(((lat1, lon1), (lat2, lon2), distance, point_1_azimuth, point_2_azimuth))
   end
-  ratio_point = deepcopy([lon1, lat1]) # call is destructive :(
-  Proj4._geod_direct!(wgs84.geod, ratio_point, point_1_azimuth, distance * ratio)
-  (ratio_point[2], ratio_point[1])
+  geod_direct(lat1, lon1, point_1_azimuth, distance * ratio)
 end
 
 # Events should be a vector of records that have start_seconds_from_epoch_utc, end_seconds_from_epoch_utc, start_latlon, and end_latlon fields.

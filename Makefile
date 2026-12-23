@@ -128,7 +128,6 @@ training_setup_aws:
 	JULIA_MPI_BINARY=system JULIA_MPI_PATH=/opt/amazon/openmpi JULIA_MPI_LIBRARY=/opt/amazon/openmpi/lib64/libmpi julia --compiled-modules=no --project
 	#> ]instantiate
 	#> ]build MPI
-	#> ]build Proj4
 	#> ]build SpecialFunctions
 
 
@@ -174,7 +173,6 @@ training_setup_rhel:
 	JULIA_NUM_THREADS=$CORE_COUNT julia --project
 	#> ]instantiate
 	#> ]build MPI
-	#> ]build Proj4
 	#> ]build SpecialFunctions
 
 
