@@ -451,6 +451,14 @@ function lapse_rate_from_ensemble_mean!(get_layer, out, lo_key, hi_key)
   out .= (lo_layer_tmp .- hi_layer_tmp) ./ ((hi_layer_hgt .- lo_layer_hgt .+ eps(1f0)) .* 0.001f0)
 end
 
+function lapse_rate!(get_layer, out, lo_key, hi_key)
+  lo_layer_tmp = get_layer("TMP:$(lo_key):hour fcst:")
+  hi_layer_tmp = get_layer("TMP:$(hi_key):hour fcst:")
+  lo_layer_hgt = get_layer("HGT:$(lo_key):hour fcst:")
+  hi_layer_hgt = get_layer("HGT:$(hi_key):hour fcst:")
+  out .= (lo_layer_tmp .- hi_layer_tmp) ./ ((hi_layer_hgt .- lo_layer_hgt .+ eps(1f0)) .* 0.001f0)
+end
+
 # Formulas from mixing ratio calculator, by Tim Brice and Todd Hall
 # https://www.weather.gov/epz/wxcalc_mixingratio
 function mixing_ratio(dpt_K, mb)
@@ -994,6 +1002,9 @@ function make_data(
     elseif wind_layer_key == "VCSH:1000-0 m above ground:hour fcst:"
       layer_key_u = "VUCSH:1000-0 m above ground:hour fcst:"
       layer_key_v = "VVCSH:1000-0 m above ground:hour fcst:"
+    elseif wind_layer_key == "MAXW:10 m above ground:hour fcst:"
+      layer_key_u = "MAXUW:10 m above ground:hour fcst:"
+      layer_key_v = "MAXVW:10 m above ground:hour fcst:"
     else
       layer_key_u = "U" * wind_layer_key
       layer_key_v = "V" * wind_layer_key
